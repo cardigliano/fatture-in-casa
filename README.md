@@ -91,6 +91,16 @@ o preparare l'archivio per un nuovo computer.
 
 ## Contribuire
 
+Servono Node 22 o successivo e pnpm (senza pnpm installato, anteponi `corepack` ai comandi):
+
+```sh
+pnpm install   # installa le dipendenze
+pnpm dev       # avvia l'app in sviluppo
+
+# prima di una pull request
+pnpm lint && pnpm typecheck && pnpm test
+```
+
 Per contribuire occorre accettare l'[Accordo di licenza per i contributori](CLA.md): il modulo della pull request
 chiede di spuntare la dichiarazione. L'accordo permette al progetto di distribuire i contributi anche con
 licenze diverse dalla GPL-3.0.

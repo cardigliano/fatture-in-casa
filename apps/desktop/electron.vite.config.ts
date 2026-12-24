@@ -12,16 +12,17 @@ const workspace = { exclude: ['@fic/core', '@fic/shared'] }
 
 /**
  * Affiliate Key di SumUp e identificativo a cui è associata: dall'ambiente o da apps/desktop/.env.local (fuori da
- * git). Senza, l'app chiede entrambi all'utente. Istruzioni in SVILUPPO.md.
+ * git). Senza, l'app chiede entrambi all'utente.
  */
 function sumUpAffiliate(mode: string): { appId: string; key: string } | null {
   const env = loadEnv(mode, import.meta.dirname, 'FIC_SUMUP_')
   const appId = env['FIC_SUMUP_APP_ID']?.trim()
   const key = env['FIC_SUMUP_AFFILIATE_KEY']?.trim()
   if (appId && key) return { appId, key }
-  if (appId || key)
-    throw new Error('FIC_SUMUP_APP_ID e FIC_SUMUP_AFFILIATE_KEY vanno impostate insieme (vedi SVILUPPO.md).')
-  console.warn("Build senza Affiliate Key di SumUp: l'app la chiederà all'utente (vedi SVILUPPO.md).")
+  if (appId || key) throw new Error('FIC_SUMUP_APP_ID e FIC_SUMUP_AFFILIATE_KEY vanno impostate insieme.')
+  console.warn(
+    "Build senza Affiliate Key di SumUp: l'app la chiederà all'utente (FIC_SUMUP_APP_ID e FIC_SUMUP_AFFILIATE_KEY non impostate).",
+  )
   return null
 }
 
