@@ -1,0 +1,152 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Fatture in Casa: lo standard di categoria al livello di finitura di Stripe Dashboard.
+ * Fondo bianco, barra laterale grigio chiarissimo, un solo accento (indaco) per azioni e selezione,
+ * stati con colore tenue + icona + etichetta, cifre tabellari. Vedi PRODUCT.md e DESIGN.md.
+ */
+:root {
+  color-scheme: light;
+  --radius: 0.5rem;
+
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.24 0.035 270);
+  --muted: oklch(0.975 0.004 260);
+  --muted-foreground: oklch(0.5 0.03 262);
+  --card: oklch(1 0 0);
+  --card-foreground: var(--foreground);
+  --popover: oklch(1 0 0);
+  --popover-foreground: var(--foreground);
+  --border: oklch(0.925 0.008 255);
+  --input: oklch(0.885 0.012 255);
+
+  --primary: oklch(0.51 0.21 277);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.965 0.006 260);
+  --secondary-foreground: var(--foreground);
+  --accent: oklch(0.965 0.012 277);
+  --accent-foreground: oklch(0.38 0.17 277);
+  --ring: oklch(0.51 0.21 277);
+  --destructive: oklch(0.56 0.21 18);
+
+  /* Stati (SPECS §13, §19): ognuno con fondo tenue e testo scuro della stessa tinta. */
+  --status-danger: oklch(0.52 0.2 18);
+  --status-danger-bg: oklch(0.96 0.025 10);
+  --status-warning: oklch(0.52 0.13 55);
+  --status-warning-bg: oklch(0.96 0.05 85);
+  --status-info: oklch(0.5 0.16 255);
+  --status-info-bg: oklch(0.95 0.03 245);
+  --status-success: oklch(0.48 0.12 150);
+  --status-success-bg: oklch(0.95 0.05 145);
+  --status-neutral: oklch(0.45 0.02 262);
+  --status-neutral-bg: oklch(0.95 0.006 260);
+
+  --sidebar: oklch(0.982 0.003 250);
+  --sidebar-foreground: oklch(0.36 0.03 265);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: oklch(1 0 0);
+  --sidebar-accent-foreground: var(--primary);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+@theme inline {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-status-danger: var(--status-danger);
+  --color-status-danger-bg: var(--status-danger-bg);
+  --color-status-warning: var(--status-warning);
+  --color-status-warning-bg: var(--status-warning-bg);
+  --color-status-info: var(--status-info);
+  --color-status-info-bg: var(--status-info-bg);
+  --color-status-success: var(--status-success);
+  --color-status-success-bg: var(--status-success-bg);
+  --color-status-neutral: var(--status-neutral);
+  --color-status-neutral-bg: var(--status-neutral-bg);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-size: 14px;
+    line-height: 1.45;
+    font-feature-settings: 'cv11', 'ss01';
+    /* App desktop: niente selezione accidentale dell'interfaccia; i dati restano selezionabili. */
+    user-select: none;
+    cursor: default;
+  }
+  .selectable,
+  input,
+  textarea,
+  td {
+    user-select: text;
+  }
+  ::selection {
+    background: oklch(0.88 0.07 277);
+    color: var(--foreground);
+  }
+  /* I componenti shadcn (data-slot) disegnano il proprio anello di focus: niente contorno doppio. */
+  :focus-visible:not([data-slot]) {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: oklch(0.86 0.01 260);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: oklch(0.76 0.015 260);
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}

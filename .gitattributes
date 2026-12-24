@@ -1,0 +1,23 @@
+# A capo LF ovunque, anche nei checkout su Windows: i file di prova (XML firmati nei p7m, CSV) devono restare
+# identici byte per byte, e Prettier si aspetta LF.
+* text=auto eol=lf
+
+# File binari: nessuna conversione.
+*.p7m binary
+*.der binary
+*.cer binary
+*.crt binary
+*.zip binary
+*.xlsx binary
+*.gz binary
+*.png binary
+*.ico binary
+*.icns binary
+*.woff2 binary
+*.node binary
+*.xls binary
+
+# File di prova e risorse (schemi XSD, certificati, dati pubblici): così come sono, byte per byte. Alcuni hanno
+# a capo CRLF di proposito (esportazioni di Excel, ricevute dello SdI).
+packages/core/test/fixtures/** -text
+packages/core/resources/** -text

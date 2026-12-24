@@ -1,0 +1,43 @@
+name: CLA
+
+# Fa fallire le pull request in cui il contributore non ha spuntato l'accettazione della CLA
+# (vedi CLA.md e .github/PULL_REQUEST_TEMPLATE.md). Si ripete quando il testo della PR cambia.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  cla:
+    name: Accettazione della CLA
+    # Il titolare del repository e i bot (es. Dependabot) non firmano la CLA.
+    if: github.event.pull_request.user.login != github.repository_owner && github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Controlla la dichiarazione nel testo della PR
+        env:
+          # Il testo della PR passa da una variabile d'ambiente, mai interpolato nello script.
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          body="$(printf '%s' "$PR_BODY" | tr -d '\r')"
+
+          if ! printf '%s\n' "$body" | grep -Eq '^[[:space:]]*[-*][[:space:]]+\[[xX]\][[:space:]]+Ho letto e accetto l.\[Accordo di licenza per i contributori\]'; then
+            echo "::error title=CLA non accettata::Spunta la casella «Ho letto e accetto l'Accordo di licenza per i contributori» nel testo della pull request (vedi CLA.md)."
+            exit 1
+          fi
+
+          # Il nome può stare sulla stessa riga dell'etichetta o sulla riga successiva.
+          name="$(printf '%s\n' "$body" | awk '
+            found { if ($0 ~ /[^[:space:]]/) { print; exit } else next }
+            /^Nome e cognome \(o ragione sociale\):/ {
+              sub(/^Nome e cognome \(o ragione sociale\):[[:space:]]*/, "")
+              if ($0 ~ /[^[:space:]]/) { print; exit }
+              found = 1
+            }')"
+          if [ -z "$name" ]; then
+            echo "::error title=Nome mancante::Indica nome e cognome (o ragione sociale) sotto la dichiarazione della CLA."
+            exit 1
+          fi
+
+          echo "CLA accettata da: $name"

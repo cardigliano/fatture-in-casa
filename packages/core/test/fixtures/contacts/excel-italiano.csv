@@ -1,0 +1,8 @@
+Ragione sociale;P. IVA;Cod. Fiscale;Indirizzo;CAP;Città;Prov.;Nazione;Cod. destinatario;E-mail;Tipo
+Rossi Impianti srl;9876543217;;Corso Francia 200;10143;Torino;TO;Italia;M5UXCR1;"amministrazione@rossi.it; info@rossi.it";azienda
+Mario Rossi;;RSSMRA85T10A562S;Via Appia 1;100;Roma (RM);;Italia;0000000;mario@esempio.it;privato
+Müller & Söhne GmbH;DE123456789;;Hauptstraße 5;10115;Berlin;;;;;
+Roma Capitale;;02438750586;Piazza del Campidoglio 1;00186;Roma;RM;IT;UFABCD;;
+Partita sbagliata srl;12345678901;;Via Po 1;10100;Torino;TO;IT;;;
+Rossi Impianti srl (doppione);IT09876543217;;;;;;;;;
+Studio con un nome molto lungo che supera di parecchio il limite di ottanta caratteri della fattura;01234567897;;Via Roma 1;20121;Milano;Milano;;;;

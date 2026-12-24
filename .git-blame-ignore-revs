@@ -1,0 +1,5 @@
+# Commit da saltare in git blame (meccanici, senza modifiche al codice).
+# Uso locale: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Intestazioni SPDX nei sorgenti
+bcc21c602832ba9f43630b3d7139effa96f2d1f7

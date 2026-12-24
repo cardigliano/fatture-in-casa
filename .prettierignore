@@ -1,0 +1,6 @@
+pnpm-lock.yaml
+out
+dist
+*.md
+**/components/ui
+**/test-results
