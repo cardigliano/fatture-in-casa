@@ -11,7 +11,7 @@
 
 ## Verifiche
 
-- [ ] Ho eseguito i test e il lint descritti in [SVILUPPO.md](https://github.com/cardigliano/fatture-in-casa/blob/main/SVILUPPO.md)
+- [ ] Ho eseguito i test e il lint
 - [ ] Ho aggiunto o aggiornato i test, se la modifica lo richiede
 - [ ] Se la modifica tocca calcoli, documenti fiscali o tracciati XML, ho indicato qui sotto come l'ho verificata
 
