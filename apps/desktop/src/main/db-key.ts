@@ -8,7 +8,7 @@ import {
   wrapWithPassword,
   type KeyFile,
 } from '@fic/core/key-protection'
-import { safeStorage } from 'electron'
+import { safeStorage, systemPreferences } from 'electron'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -17,9 +17,11 @@ import { join } from 'node:path'
  * Chiave del database (64 cifre esadecimali), in db.key accanto al database.
  *
  * - **os**: cifrata con il portachiavi del sistema (Keychain su macOS, DPAPI su Windows, Secret Service su Linux).
- * - **password**: cifrata con la password dell'app, chiesta a ogni avvio. Serve dove il
- *   portachiavi non c'è: su Linux senza GNOME Keyring o KWallet Electron ripiega su `basic_text`, una chiave
- *   fissa uguale per tutti, che per l'app vale come nessuna protezione.
+ * - **password**: cifrata con la password dell'app, chiesta a ogni avvio. È il blocco dell'app, facoltativo dove
+ *   c'è un portachiavi e obbligatorio dove manca: su Linux senza GNOME Keyring o KWallet Electron ripiega su
+ *   `basic_text`, una chiave fissa uguale per tutti, che per l'app vale come nessuna protezione.
+ *   Con Touch ID attivo (macOS) il file contiene anche una copia della chiave cifrata con il portachiavi, che l'app
+ *   usa solo dopo l'impronta: è comoda quanto il portachiavi e protegge quanto il portachiavi, non di più.
  * - **none**: in chiaro. Solo con FIC_UNPROTECTED_KEY=1 (test automatici su Linux senza portachiavi), sempre
  *   segnalata nel log.
  */
@@ -32,6 +34,12 @@ export interface KeyStatus {
   osAvailable: boolean
   /** Su Linux: il portachiavi scelto da Electron (gnome_libsecret, kwallet…, basic_text). */
   backend: string | null
+  touchId: { available: boolean; enabled: boolean }
+}
+
+/** Vero se questo Mac può chiedere l'impronta adesso (sensore presente, impronte registrate). */
+export function touchIdAvailable(): boolean {
+  return process.platform === 'darwin' && systemPreferences.canPromptTouchID()
 }
 
 const unprotectedAllowed = () => process.env['FIC_UNPROTECTED_KEY'] === '1'
@@ -81,6 +89,10 @@ export class DbKeyStore {
         process.platform === 'linux' && safeStorage.isEncryptionAvailable()
           ? safeStorage.getSelectedStorageBackend()
           : null,
+      touchId: {
+        available: touchIdAvailable() && safeStorage.isEncryptionAvailable(),
+        enabled: Boolean(f?.v === 2 && f.protection === 'password' && f.touchId),
+      },
     }
   }
 
@@ -143,21 +155,47 @@ export class DbKeyStore {
     return unwrapWithPassword(f, password)
   }
 
+  /** La chiave dalla copia per Touch ID: chi chiama deve aver già ottenuto l'impronta. */
+  unlockAfterTouchId(): string {
+    const f = this.read()
+    if (!f || f.v !== 2 || f.protection !== 'password' || !f.touchId)
+      throw new Error('Touch ID non è attivo.')
+    return safeStorage.decryptString(Buffer.from(f.touchId, 'base64'))
+  }
+
+  /** Attiva Touch ID (serve la password: la chiave si ricava da lì) o lo spegne togliendo la copia. */
+  setTouchId(enabled: boolean, password: string): void {
+    const f = this.read()
+    if (!f || f.v !== 2 || f.protection !== 'password') throw new Error("Prima attiva il blocco dell'app.")
+    if (!enabled) {
+      const { touchId: _removed, ...rest } = f
+      this.write(rest)
+      return
+    }
+    const key = unwrapWithPassword(f, password)
+    if (!this.status().touchId.available) throw new Error('Touch ID non è disponibile su questo computer.')
+    this.write({ ...f, touchId: safeStorage.encryptString(key).toString('base64') })
+  }
+
   /** Cambia la password (serve quella attuale) o passa alla password da un altro modo. */
   setPassword(current: string | null, next: string): void {
     const f = this.read()
     let key: string
-    if (f?.v === 2 && f.protection === 'password') key = unwrapWithPassword(f, current ?? '')
-    else {
+    // La chiave non cambia: la copia per Touch ID resta valida.
+    let touchId: string | undefined
+    if (f?.v === 2 && f.protection === 'password') {
+      key = unwrapWithPassword(f, current ?? '')
+      touchId = f.touchId
+    } else {
       const loaded = this.load()
       if (!('key' in loaded)) throw new Error('Chiave non disponibile.')
       key = loaded.key
     }
     if (next.length < APP_PASSWORD_MIN) throw new Error(`Almeno ${APP_PASSWORD_MIN} caratteri.`)
-    this.write(wrapWithPassword(key, next))
+    this.write({ ...wrapWithPassword(key, next), ...(touchId ? { touchId } : {}) })
   }
 
-  /** Dalla password al portachiavi del sistema, quando c'è (serve la password attuale). */
+  /** Spegne il blocco: dalla password al portachiavi del sistema, quando c'è (serve la password attuale). */
   useOs(current: string): void {
     if (!osProtectionAvailable()) throw new Error('Il portachiavi del sistema non è disponibile.')
     this.writeOs(this.unlock(current))

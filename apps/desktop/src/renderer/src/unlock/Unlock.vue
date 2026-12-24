@@ -10,11 +10,12 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import type { FicUnlockApi, UnlockInfo } from '../../../preload/api'
+import { FingerprintIcon } from '@lucide/vue'
 import { computed, shallowRef } from 'vue'
 
 /**
  * Password dell'app: sceglierla, quando il sistema non ha un portachiavi che protegga la chiave
- * dei dati, o inserirla a ogni avvio.
+ * dei dati, o inserirla a ogni avvio e quando l'app si blocca. Su macOS anche con Touch ID, se attivo.
  */
 declare global {
   interface Window {
@@ -24,13 +25,26 @@ declare global {
 const MIN = 8
 
 const info = shallowRef<UnlockInfo>()
-void window.ficUnlock.info().then((i) => (info.value = i))
+void window.ficUnlock.info().then((i) => {
+  info.value = i
+  if (i.touchIdNow) void useTouchId()
+})
 const password = shallowRef('')
 const repeat = shallowRef('')
 const error = shallowRef<string | null>(null)
 const repeatError = shallowRef<string | null>(null)
 const busy = shallowRef(false)
 const creating = computed(() => info.value?.need === 'create')
+const touchBusy = shallowRef(false)
+const touchError = shallowRef<string | null>(null)
+
+async function useTouchId() {
+  touchError.value = null
+  touchBusy.value = true
+  const r = await window.ficUnlock.touchId()
+  touchBusy.value = false
+  if ('error' in r) touchError.value = r.error
+}
 
 async function submit() {
   error.value = null
@@ -57,14 +71,24 @@ async function submit() {
     </div>
     <header class="flex flex-col gap-2">
       <h1 class="text-2xl font-semibold tracking-tight">
-        {{ creating ? 'Scegli la password dell’app' : 'Inserisci la password' }}
+        {{
+          creating
+            ? 'Scegli la password dell’app'
+            : info.locked
+              ? 'Fatture in Casa è bloccata'
+              : 'Inserisci la password'
+        }}
       </h1>
       <p v-if="creating" class="text-[13px] text-muted-foreground">
         I dati sono cifrati. Di solito la chiave si conserva nel portachiavi del sistema, ma su questo
         computer non c'è (GNOME Keyring o KWallet). Scegli una password: la chiederemo a ogni avvio.
       </p>
       <p v-else class="text-[13px] text-muted-foreground">
-        I dati di Fatture in Casa sono protetti da una password.
+        {{
+          info.locked
+            ? 'Il lavoro in corso è rimasto com’era: lo ritrovi dopo lo sblocco.'
+            : 'I dati di Fatture in Casa sono protetti da una password.'
+        }}
       </p>
     </header>
 
@@ -88,9 +112,17 @@ async function submit() {
           Se la dimentichi, i dati si recuperano solo da un backup con la chiave di recupero.
         </FieldDescription>
       </Field>
-      <Button type="submit" class="self-start" :disabled="busy || !password">
-        <Spinner v-if="busy" data-icon="inline-start" />{{ creating ? 'Proteggi e continua' : 'Apri' }}
-      </Button>
+      <div class="flex flex-wrap gap-2">
+        <Button type="submit" :disabled="busy || !password">
+          <Spinner v-if="busy" data-icon="inline-start" />{{
+            creating ? 'Proteggi e continua' : info.locked ? 'Sblocca' : 'Apri'
+          }}
+        </Button>
+        <Button v-if="info.touchId" type="button" variant="outline" :disabled="touchBusy" @click="useTouchId">
+          <FingerprintIcon data-icon="inline-start" />Usa Touch ID
+        </Button>
+      </div>
+      <p v-if="touchError" role="status" class="text-[13px] text-muted-foreground">{{ touchError }}</p>
     </form>
 
     <p v-if="creating" class="mt-auto text-[13px] text-muted-foreground">

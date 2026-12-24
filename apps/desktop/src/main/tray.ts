@@ -5,7 +5,12 @@ import { Menu, nativeImage, Tray } from 'electron'
 import { loginItemEnabled, setLoginItem } from './autostart'
 import { join } from 'node:path'
 
-export function createTray(resources: string, showWindow: () => void, quit: () => void): Tray {
+/** Restituisce la funzione che ridisegna il menu, da chiamare quando il blocco si attiva o si spegne. */
+export function createTray(
+  resources: string,
+  actions: { showWindow: () => void; quit: () => void; lock: () => void; canLock: () => boolean },
+): () => void {
+  const { showWindow, quit, lock, canLock } = actions
   // Su macOS un'immagine "Template" si adatta da sola a barra chiara e scura.
   const file = process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png'
   const image = nativeImage.createFromPath(join(resources, file))
@@ -17,6 +22,7 @@ export function createTray(resources: string, showWindow: () => void, quit: () =
   const build = () =>
     Menu.buildFromTemplate([
       { label: 'Apri Fatture in Casa', click: showWindow },
+      ...(canLock() ? [{ label: 'Blocca ora', click: lock }] : []),
       { type: 'separator' },
       {
         label: 'Avvia al login',
@@ -30,7 +36,8 @@ export function createTray(resources: string, showWindow: () => void, quit: () =
       { type: 'separator' },
       { label: 'Esci', click: quit },
     ])
-  tray.setContextMenu(build())
+  const refresh = () => tray.setContextMenu(build())
+  refresh()
   if (process.platform === 'win32') tray.on('click', showWindow)
-  return tray
+  return refresh
 }

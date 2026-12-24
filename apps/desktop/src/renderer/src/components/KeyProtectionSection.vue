@@ -5,16 +5,25 @@ SPDX-License-Identifier: GPL-3.0-only
 
 <script setup lang="ts">
 import { Button } from '@/components/ui/button'
-import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import type { KeyProtectionStatus } from '../../../preload/api'
-import { CircleAlertIcon, CircleCheckIcon, KeyRoundIcon } from '@lucide/vue'
+import { CircleAlertIcon, CircleCheckIcon, KeyRoundIcon, LockIcon } from '@lucide/vue'
 import { computed, reactive, shallowRef, useId } from 'vue'
 import { toast } from 'vue-sonner'
 
 /**
- * Protezione della chiave dei dati: portachiavi del sistema o password dell'app. Si cambia la
- * password, si passa al portachiavi quando c'è, o si protegge con una password una chiave che non lo è.
+ * Protezione dei dati: portachiavi del sistema o blocco dell'app con una password. Con il blocco attivo si
+ * scelgono l'inattività e Touch ID (macOS), si cambia la password e, se c'è un portachiavi, si torna a quello.
  */
 const id = useId()
 const status = shallowRef<KeyProtectionStatus>()
@@ -25,7 +34,7 @@ const MIN = 8
 const form = reactive({ current: '', next: '', repeat: '' })
 const errors = shallowRef<Record<string, string>>({})
 const busy = shallowRef(false)
-const open = shallowRef<'password' | 'os' | null>(null)
+const open = shallowRef<'password' | 'os' | 'touchId' | null>(null)
 const linux = window.fic.platform === 'linux'
 
 const BACKENDS: Record<string, string> = {
@@ -45,7 +54,28 @@ const description = computed(() => {
   return 'Chiave non protetta (solo per i test automatici).'
 })
 
-function start(kind: 'password' | 'os') {
+const AUTO_LOCK = [
+  { value: '1', label: 'Dopo 1 minuto' },
+  ...['5', '10', '15', '30'].map((value) => ({ value, label: `Dopo ${value} minuti` })),
+  { value: '60', label: 'Dopo un’ora' },
+  { value: 'never', label: 'Mai' },
+]
+async function setAutoLock(value: string) {
+  const r = await window.fic.keyProtection.setAutoLock(value === 'never' ? null : Number(value))
+  if ('error' in r) toast.error(r.error)
+  await load()
+}
+/** Per attivare Touch ID serve la password; per spegnerlo no. */
+async function toggleTouchId(enabled: boolean) {
+  if (enabled) return start('touchId')
+  const r = await window.fic.keyProtection.setTouchId(false, '')
+  if ('error' in r) toast.error(r.error)
+  else toast.success('Touch ID spento.')
+  await load()
+}
+const lockNow = () => window.fic.keyProtection.lockNow()
+
+function start(kind: 'password' | 'os' | 'touchId') {
   Object.assign(form, { current: '', next: '', repeat: '' })
   errors.value = {}
   open.value = kind
@@ -62,13 +92,24 @@ async function submit() {
   const r =
     open.value === 'os'
       ? await window.fic.keyProtection.useOs(form.current)
-      : await window.fic.keyProtection.setPassword(needsCurrent ? form.current : null, form.next)
+      : open.value === 'touchId'
+        ? await window.fic.keyProtection.setTouchId(true, form.current)
+        : await window.fic.keyProtection.setPassword(needsCurrent ? form.current : null, form.next)
   busy.value = false
   if ('error' in r) {
-    errors.value = { current: r.error === 'Password sbagliata.' ? 'Password attuale sbagliata.' : r.error }
+    const message = r.error === 'Password sbagliata.' ? 'Password attuale sbagliata.' : r.error
+    errors.value = needsCurrent ? { current: message } : { next: message }
     return
   }
-  toast.success(open.value === 'os' ? 'Ora la chiave è nel portachiavi del sistema.' : 'Password salvata.')
+  toast.success(
+    open.value === 'os'
+      ? 'Blocco disattivato: la chiave è nel portachiavi del sistema.'
+      : open.value === 'touchId'
+        ? 'Touch ID attivo.'
+        : needsCurrent
+          ? 'Password salvata.'
+          : 'Blocco attivo.',
+  )
   open.value = null
   await load()
 }
@@ -93,25 +134,62 @@ async function submit() {
       passare a quello e non scrivere più la password.
     </p>
 
+    <p v-if="status.mode !== 'password'" class="max-w-2xl text-[13px] text-muted-foreground">
+      Se altri usano questo computer, puoi bloccare l'app con una password, chiesta all'avvio e dopo un
+      periodo di inattività{{ status.touchId.available ? '. Poi puoi usare anche Touch ID' : '' }}.
+    </p>
+
+    <div v-if="status.mode === 'password' && !open" class="flex max-w-md flex-col gap-4 py-1">
+      <Field class="gap-1.5">
+        <FieldLabel :for="`${id}-auto`">Blocca quando non usi il computer</FieldLabel>
+        <Select
+          :model-value="status.autoLockMinutes === null ? 'never' : String(status.autoLockMinutes)"
+          @update:model-value="(v) => setAutoLock(String(v))"
+        >
+          <SelectTrigger :id="`${id}-auto`" class="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              <SelectItem v-for="o in AUTO_LOCK" :key="o.value" :value="o.value">{{ o.label }}</SelectItem>
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        <FieldDescription>
+          Con l'app bloccata PEC e backup continuano. Dopo un riavvio, invece, ripartono solo quando la
+          sblocchi.
+        </FieldDescription>
+      </Field>
+      <Field v-if="status.touchId.available || status.touchId.enabled" orientation="horizontal">
+        <FieldContent>
+          <FieldLabel :for="`${id}-touch`">Sblocca con Touch ID</FieldLabel>
+          <FieldDescription>
+            La password resta valida. Una copia della chiave si conserva nel Portachiavi di macOS.
+          </FieldDescription>
+        </FieldContent>
+        <Switch
+          :id="`${id}-touch`"
+          :model-value="status.touchId.enabled"
+          @update:model-value="(v: boolean) => toggleTouchId(v)"
+        />
+      </Field>
+    </div>
+
     <div v-if="!open" class="flex flex-wrap gap-2">
+      <Button v-if="status.mode === 'password'" variant="outline" size="sm" @click="lockNow">
+        <LockIcon data-icon="inline-start" />Blocca ora
+      </Button>
       <Button v-if="status.mode === 'password'" variant="outline" size="sm" @click="start('password')">
         <KeyRoundIcon data-icon="inline-start" />Cambia password
       </Button>
       <Button
         v-if="status.mode === 'password' && status.osAvailable"
-        variant="outline"
+        variant="ghost"
         size="sm"
         @click="start('os')"
       >
-        Usa il portachiavi del sistema
+        Disattiva il blocco
       </Button>
-      <Button
-        v-if="status.mode === 'none' || (status.mode === 'os' && linux)"
-        variant="ghost"
-        size="sm"
-        @click="start('password')"
-      >
-        Proteggi con una password
+      <Button v-if="status.mode !== 'password'" variant="outline" size="sm" @click="start('password')">
+        <LockIcon data-icon="inline-start" />Blocca con una password
       </Button>
     </div>
 
@@ -134,11 +212,18 @@ async function submit() {
         <Field :data-invalid="Boolean(errors.repeat) || undefined" class="gap-1.5">
           <FieldLabel :for="`${id}-rep`">Ripeti la nuova password</FieldLabel>
           <Input :id="`${id}-rep`" v-model="form.repeat" type="password" autocomplete="new-password" />
-          <FieldError :errors="errors.repeat ? [errors.repeat] : []" />
+          <FieldError v-if="errors.repeat" :errors="[errors.repeat]" />
+          <FieldDescription v-else>
+            Se la dimentichi, i dati si recuperano solo da un
+            <RouterLink to="/impostazioni/backup" class="text-primary hover:underline">backup</RouterLink>
+            con la chiave di recupero.
+          </FieldDescription>
         </Field>
       </template>
       <div class="flex gap-2">
-        <Button type="submit" size="sm" :disabled="busy">Salva</Button>
+        <Button type="submit" size="sm" :disabled="busy">{{
+          open === 'os' ? 'Disattiva' : open === 'touchId' ? 'Attiva Touch ID' : 'Salva'
+        }}</Button>
         <Button type="button" variant="ghost" size="sm" @click="open = null">Annulla</Button>
       </div>
     </form>

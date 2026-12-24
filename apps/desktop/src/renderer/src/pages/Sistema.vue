@@ -173,7 +173,7 @@ async function update(name: 'istat' | 'indicepa') {
 
     <FormSection
       title="Protezione dei dati"
-      description="Dove si conserva la chiave che apre il database cifrato."
+      description="Chi può aprire i dati su questo computer: portachiavi del sistema o blocco con password."
     >
       <KeyProtectionSection />
     </FormSection>

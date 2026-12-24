@@ -4,8 +4,9 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto'
 
 /**
- * Protezione della chiave del database con una password dell'app: per i sistemi senza un
- * portachiavi vero (Linux senza GNOME Keyring o KWallet, dove Electron ripiega su una chiave fissa). Chiave
+ * Protezione della chiave del database con una password dell'app: per chi attiva il blocco dell'app e per i
+ * sistemi senza un portachiavi vero (Linux senza GNOME Keyring o KWallet, dove Electron ripiega su una chiave
+ * fissa). Chiave
  * derivata con scrypt, cifratura AES-256-GCM: una password sbagliata non decifra e non lascia indizi.
  * Modulo senza Electron, usato dal processo principale e provato con i test del core.
  */
@@ -23,6 +24,8 @@ export type KeyFile =
       kdf: { name: 'scrypt'; salt: string; N: number; r: number; p: number }
       iv: string
       tag: string
+      /** Solo macOS, con Touch ID attivo: la stessa chiave cifrata con il portachiavi del sistema (base64). */
+      touchId?: string
     }
 
 export type PasswordKeyFile = Extract<KeyFile, { protection: 'password' }>

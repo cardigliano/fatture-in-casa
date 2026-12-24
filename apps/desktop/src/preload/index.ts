@@ -71,6 +71,9 @@ const api: FicApi = {
     status: () => ipcRenderer.invoke('key:status'),
     setPassword: (current, next) => ipcRenderer.invoke('key:set-password', current, next),
     useOs: (current) => ipcRenderer.invoke('key:use-os', current),
+    setTouchId: (enabled, password) => ipcRenderer.invoke('key:set-touch-id', enabled, password),
+    setAutoLock: (minutes) => ipcRenderer.invoke('lock:set-auto', minutes),
+    lockNow: () => ipcRenderer.send('lock:now'),
   },
   onOpenBackup(listener) {
     ipcRenderer.on('app:open-backup', (_e, path: unknown) => {

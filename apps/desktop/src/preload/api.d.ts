@@ -17,16 +17,25 @@ export interface UnlockInfo {
   need: 'create' | 'unlock'
   platform: string
   backend: string | null
+  /** L'app è già avviata e si è bloccata (inattività o "Blocca ora"). */
+  locked: boolean
+  touchId: boolean
+  /** Chiedere subito l'impronta, senza aspettare un clic. */
+  touchIdNow: boolean
 }
 export interface FicUnlockApi {
   info(): Promise<UnlockInfo>
   submit(password: string): Promise<{ ok: true } | { error: string }>
+  touchId(): Promise<{ ok: true } | { error: string }>
 }
 
 export interface KeyProtectionStatus {
   mode: 'os' | 'password' | 'none' | null
   osAvailable: boolean
   backend: string | null
+  touchId: { available: boolean; enabled: boolean }
+  /** Minuti di inattività dopo i quali l'app si blocca; null = mai. */
+  autoLockMinutes: number | null
 }
 
 export interface FicApi {
@@ -51,6 +60,9 @@ export interface FicApi {
     status(): Promise<KeyProtectionStatus>
     setPassword(current: string | null, next: string): Promise<{ ok: true } | { error: string }>
     useOs(current: string): Promise<{ ok: true } | { error: string }>
+    setTouchId(enabled: boolean, password: string): Promise<{ ok: true } | { error: string }>
+    setAutoLock(minutes: number | null): Promise<{ ok: true } | { error: string }>
+    lockNow(): void
   }
   /** Un file di backup aperto con un doppio clic: la pagina propone il ripristino. */
   onOpenBackup(listener: (path: string) => void): void

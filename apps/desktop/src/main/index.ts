@@ -1,14 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Alfredo Cardigliano
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Notification, powerMonitor, shell } from 'electron'
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { AUTO_LOCK_DEFAULT, IdleLock, readAutoLock, writeAutoLock } from './app-lock'
 import { registerAppScheme, serveApp } from './app-protocol'
 import { APP_ORIGIN, isAppPage } from './app-url'
 import { CoreHost } from './core-host'
-import { DbKeyStore } from './db-key'
-import { askForKey } from './unlock-window'
+import { DbKeyStore, type KeyNeed } from './db-key'
+import { openUnlockWindow, type UnlockWindow } from './unlock-window'
 import { registerFileHandlers, renderPdf } from './files'
 import { hardenWebContents } from './security'
 import { createTray } from './tray'
@@ -42,7 +43,12 @@ const core = new CoreHost(
   (title, body) => {
     // Notifiche di sistema: esiti SdI, scarti, fatture ricevute. Un clic riapre la finestra.
     if (!Notification.isSupported()) return
-    const n = new Notification({ title, body, silent: false })
+    const n = new Notification({
+      title,
+      // Con l'app bloccata niente nomi di clienti o importi sullo schermo.
+      body: locked ? 'Sblocca Fatture in Casa per i dettagli.' : body,
+      silent: false,
+    })
     n.on('click', () => showWindow())
     n.show()
   },
@@ -50,6 +56,12 @@ const core = new CoreHost(
 )
 let mainWindow: BrowserWindow | null = null
 let quitting = false
+/** Il core è partito e la finestra principale si può aprire. */
+let started = false
+/** App bloccata: la finestra principale resta nascosta (con le bozze aperte) e il core continua a lavorare. */
+let locked = false
+let unlockWindow: UnlockWindow | null = null
+let refreshTray = () => {}
 // Avvio al login: l'app parte nella barra, senza aprire la finestra.
 const startHidden =
   process.argv.includes('--hidden') ||
@@ -96,14 +108,7 @@ async function start(): Promise<void> {
   try {
     const loaded = keys.load()
     // Senza un portachiavi che protegga davvero la chiave serve la password dell'app.
-    const dbKey =
-      'key' in loaded
-        ? loaded.key
-        : await askForKey(keys, loaded.need, {
-            rendererUrl,
-            icon: join(resources, 'icon.png'),
-            log: (m) => log('info', m),
-          })
+    const dbKey = 'key' in loaded ? loaded.key : await askAtStartup(loaded.need)
     await core.start({
       dbPath: join(dataDir, 'fatture-in-casa.db'),
       dbKey,
@@ -141,19 +146,42 @@ async function start(): Promise<void> {
     app.exit(0)
   })
   // Protezione della chiave dei dati, da Impostazioni › Sistema.
-  ipcMain.handle('key:status', (event) => (event.sender === mainWindow?.webContents ? keys.status() : null))
+  ipcMain.handle('key:status', (event) =>
+    event.sender === mainWindow?.webContents
+      ? { ...keys.status(), autoLockMinutes: readAutoLock(dataDir) }
+      : null,
+  )
   ipcMain.handle('key:set-password', (event, current: unknown, next: unknown) =>
-    keyAction(event, () => keys.setPassword(typeof current === 'string' ? current : null, String(next))),
+    keyAction(event, () => {
+      const activating = !lockEnabled()
+      keys.setPassword(typeof current === 'string' ? current : null, String(next))
+      if (activating) writeAutoLock(dataDir, AUTO_LOCK_DEFAULT)
+    }),
   )
   ipcMain.handle('key:use-os', (event, current: unknown) =>
     keyAction(event, () => keys.useOs(String(current))),
   )
+  ipcMain.handle('key:set-touch-id', (event, enabled: unknown, password: unknown) =>
+    keyAction(event, () => keys.setTouchId(enabled === true, String(password))),
+  )
+  ipcMain.handle('lock:set-auto', (event, minutes: unknown) =>
+    keyAction(event, () => writeAutoLock(dataDir, minutes)),
+  )
+  ipcMain.on('lock:now', (event) => {
+    if (event.sender === mainWindow?.webContents) lock()
+  })
   ipcMain.on('app:open-logs', (event) => {
     if (event.sender !== mainWindow?.webContents) return
     void shell.openPath(logDir)
   })
-  createTray(resources, showWindow, quit)
+  started = true
+  refreshTray = createTray(resources, { showWindow, quit, lock, canLock: lockEnabled })
   createWindow()
+  const idle = new IdleLock(() => (locked || !lockEnabled() ? null : readAutoLock(dataDir)), lock)
+  idle.start()
+  powerMonitor.on('resume', () => idle.check())
+  app.on('browser-window-focus', () => idle.appActivity())
+  mainWindow?.webContents.on('input-event', () => idle.appActivity())
 
   app.on('activate', () => showWindow())
 }
@@ -162,11 +190,78 @@ function keyAction(event: Electron.IpcMainInvokeEvent, fn: () => void): { ok: tr
   if (event.sender !== mainWindow?.webContents) return { error: 'Richiesta non valida.' }
   try {
     fn()
-    log('info', `Protezione della chiave dei dati cambiata: ${keys.status().mode}`)
+    log('info', `Protezione dei dati cambiata: ${keys.status().mode}`)
+    refreshTray()
     return { ok: true }
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }
   }
+}
+
+const lockEnabled = () => keys.status().mode === 'password'
+
+const unlockOptions = () => ({
+  rendererUrl,
+  icon: join(resources, 'icon.png'),
+  log: (m: string) => log('info', m),
+})
+
+/** Prima di avviare il core: senza la chiave il database non si apre. Chiudere la finestra chiude l'app. */
+async function askAtStartup(need: KeyNeed): Promise<string> {
+  unlockWindow = openUnlockWindow(keys, need, { ...unlockOptions(), locked: false, touchIdNow: !startHidden })
+  const key = await unlockWindow.key
+  unlockWindow = null
+  if (key === null) {
+    app.exit(0)
+    return new Promise<never>(() => {})
+  }
+  return key
+}
+
+/** Blocca l'app: la finestra principale si nasconde, non si chiude, così non si perde il lavoro in corso. */
+function lock(): void {
+  if (locked || !started || !lockEnabled()) return
+  locked = true
+  log('info', 'App bloccata.')
+  const wasVisible = Boolean(mainWindow && (mainWindow.isVisible() || mainWindow.isMinimized()))
+  hideMainWindow()
+  // Nessuna impronta da chiedere finché l'utente non torna; se la finestra era chiusa, non si apre niente.
+  if (wasVisible) openLockWindow(false)
+}
+
+function hideMainWindow(): void {
+  const win = mainWindow
+  if (!win) return
+  // Trasparente finché l'app è bloccata: i dati non si vedono nemmeno durante le animazioni del sistema.
+  win.setOpacity(0)
+  if (win.isMinimized()) {
+    // Ridotta a icona resterebbe nel Dock, con l'anteprima: si ripristina e l'evento "restore" la nasconde.
+    win.restore()
+  } else if (win.isFullScreen()) {
+    // macOS: una finestra a schermo intero nascosta lascia uno spazio nero.
+    win.once('leave-full-screen', () => {
+      if (locked) win.hide()
+    })
+    win.setFullScreen(false)
+  } else win.hide()
+}
+
+function openLockWindow(byUser: boolean): void {
+  if (unlockWindow) return unlockWindow.focus()
+  const current = openUnlockWindow(keys, 'unlock', {
+    ...unlockOptions(),
+    locked: true,
+    touchIdNow: byUser,
+  })
+  unlockWindow = current
+  void current.key.then((key) => {
+    unlockWindow = null
+    // Finestra chiusa senza sbloccare: l'app resta bloccata nella barra.
+    if (key === null) return
+    locked = false
+    log('info', 'App sbloccata.')
+    showWindow()
+  })
 }
 
 function createWindow(): void {
@@ -189,7 +284,7 @@ function createWindow(): void {
     },
   })
   mainWindow.once('ready-to-show', () => {
-    if (!startHidden || pendingBackup) mainWindow?.show()
+    if (!locked && (!startHidden || pendingBackup)) mainWindow?.show()
   })
   mainWindow.webContents.on('did-finish-load', () => {
     if (pendingBackup) {
@@ -197,6 +292,18 @@ function createWindow(): void {
       pendingBackup = null
     }
   })
+  // Con l'app bloccata la finestra non deve ricomparire per altre vie (per esempio dal Dock, se era ridotta).
+  const keepHidden = () => {
+    if (!locked) return
+    // Dentro l'evento macOS non ha ancora finito di mostrare la finestra: nasconderla lì non ha effetto.
+    setImmediate(() => {
+      if (!locked) return
+      hideMainWindow()
+      openLockWindow(true)
+    })
+  }
+  mainWindow.on('show', keepHidden)
+  mainWindow.on('restore', keepHidden)
   // Chiudere la finestra non chiude l'app: resta nella barra per leggere la PEC.
   mainWindow.on('close', (event) => {
     if (!quitting) {
@@ -227,7 +334,11 @@ function closeNotice(): void {
 }
 
 function showWindow(): void {
+  if (locked) return openLockWindow(true)
+  // Avvio in corso: al massimo c'è la finestra della password.
+  if (!started) return unlockWindow?.focus()
   if (!mainWindow) return createWindow()
+  mainWindow.setOpacity(1)
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
   mainWindow.focus()
