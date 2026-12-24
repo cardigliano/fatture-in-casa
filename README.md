@@ -70,8 +70,6 @@ Fatture in Casa è in sviluppo e i pacchetti di installazione non sono ancora pu
 - **Windows**, come programma di installazione;
 - **Linux**, come pacchetti deb e rpm per x64 e arm64, con gli aggiornamenti dai repository APT e DNF.
 
-Nel frattempo si può compilare l'app dai sorgenti: le istruzioni sono in [SVILUPPO.md](SVILUPPO.md).
-
 ## Cosa serve per usarla
 
 - Per inviare allo SdI dall'app: una **casella PEC** (o, in alternativa, l'accesso al portale Fatture e
@@ -92,8 +90,6 @@ riaprire un backup su un altro computer, conservala in un posto sicuro. Da lì p
 o preparare l'archivio per un nuovo computer.
 
 ## Contribuire
-
-Struttura del codice, comandi, test e note per Linux sono in [SVILUPPO.md](SVILUPPO.md).
 
 Per contribuire occorre accettare l'[Accordo di licenza per i contributori](CLA.md): il modulo della pull request
 chiede di spuntare la dichiarazione. L'accordo permette al progetto di distribuire i contributi anche con
